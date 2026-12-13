@@ -1,4 +1,18 @@
-﻿
+﻿/*
+ THU VIEN LA SACH - 01: TAO DATABASE + CAU TRUC
+ SQL Server, chay tren SSMS.
+ 19 bang su dung chung cho CUSTOMER / EMPLOYEE / ADMIN.
+ UserId VARCHAR(8): KH000001, NV000001, AD000001, sinh boi SEQUENCE.
+ Books.CoverUrl: duong dan URL tuong doi, vi du /img/book-01.jpg.
+ BookImages.ImageUrl: duong dan cac anh bo sung neu co.
+
+ FILE NAY CHI TAO DATABASE VA CAU TRUC, KHONG THEM DU LIEU MAU.
+ CHAY TREN SQL SERVER CHUA CO DATABASE ThuVienLaSach.
+ KHONG VIET TIEN TO SCHEMA VA KHONG CO LENH SELECT KIEM TRA.
+*/
+
+USE [master];
+GO
 CREATE DATABASE [ThuVienLaSach];
 GO
 USE [ThuVienLaSach];
