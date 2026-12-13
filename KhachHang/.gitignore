@@ -1,0 +1,14 @@
+# Local Android Studio / Gradle files
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
