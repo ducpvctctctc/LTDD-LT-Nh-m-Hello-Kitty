@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+.idea/workspace.xml
+.idea/caches/
+**/build/
+local.properties
+backend/.env
+**/node_modules/
+*.iml
+*.log
+.DS_Store
+*.jks
+*.keystore

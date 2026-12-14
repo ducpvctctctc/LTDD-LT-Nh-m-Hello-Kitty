@@ -1,0 +1,23 @@
+### Public API
+GET http://127.0.0.1:5088/
+
+### List 10 sample books (check image URL in CoverUrl)
+GET http://127.0.0.1:5088/api/books
+
+### Book detail
+GET http://127.0.0.1:5088/api/books/1
+
+### Sample book cover
+GET http://127.0.0.1:5088/img/book-01.jpg
+
+### Register customer (use real email/password for your local test)
+POST http://127.0.0.1:5088/api/auth/register
+Content-Type: application/json
+
+{"fullName":"Khách Hàng Kiểm Thử","email":"khach-mau@example.com","phone":"","password":"MatKhauAnToan123!"}
+
+### Login
+POST http://127.0.0.1:5088/api/auth/login
+Content-Type: application/json
+
+{"email":"khach-mau@example.com","password":"MatKhauAnToan123!"}
