@@ -13,7 +13,7 @@ import java.net.URL
 object ApiService {
 
 
-    private const val BASE_URL = "http://10.120.199.91:5088"
+    private const val BASE_URL = "http://127.0.0.1:5088"
     @Volatile var token: String? = null
     fun imageUrl(path: String?): String? = when {
         path.isNullOrBlank() -> null

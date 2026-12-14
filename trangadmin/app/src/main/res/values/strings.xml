@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Lá Sách - Quản trị</string>
+    <!-- Debug emulator: adb reverse tcp:5088 tcp:5088. For LAN, replace with laptop IPv4. -->
+    <string name="api_base_url">http://127.0.0.1:5088/api/</string>
+</resources>
