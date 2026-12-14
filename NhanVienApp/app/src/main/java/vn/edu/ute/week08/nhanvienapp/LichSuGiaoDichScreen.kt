@@ -178,7 +178,7 @@ fun LichSuGiaoDichScreen(
                                             TxStatus.CHO_GIAO -> AmberBg
                                             TxStatus.DANG_THUE -> SageTint
                                             TxStatus.HOAN_TAT -> Color(0xFFECEFF1)
-                                            TxStatus.QUA_HAN -> DangerBg
+                                            TxStatus.QUA_HAN, TxStatus.DA_HUY -> DangerBg
                                         }
                                     )
                                     .padding(horizontal = 9.dp, vertical = 3.dp)
@@ -189,7 +189,7 @@ fun LichSuGiaoDichScreen(
                                         TxStatus.CHO_GIAO -> AmberText
                                         TxStatus.DANG_THUE -> ForestGreen
                                         TxStatus.HOAN_TAT -> TextSecondary
-                                        TxStatus.QUA_HAN -> DangerText
+                                        TxStatus.QUA_HAN, TxStatus.DA_HUY -> DangerText
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold

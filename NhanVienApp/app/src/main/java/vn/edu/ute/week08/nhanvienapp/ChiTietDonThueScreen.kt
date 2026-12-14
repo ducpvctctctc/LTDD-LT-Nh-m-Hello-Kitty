@@ -93,7 +93,8 @@ fun ChiTietDonThueScreen(
                                 OrderStatus.CHO_DUYET -> AmberBg
                                 OrderStatus.SAN_SANG -> SageTint
                                 OrderStatus.DA_GIAO -> SageTint
-                                OrderStatus.DA_TU_CHOI -> DangerBg
+                                OrderStatus.DA_TU_CHOI, OrderStatus.DA_HUY -> DangerBg
+                                OrderStatus.DA_TRA -> SageTint
                             }
                         )
                         .padding(horizontal = 9.dp, vertical = 3.dp)
@@ -104,7 +105,8 @@ fun ChiTietDonThueScreen(
                             OrderStatus.CHO_DUYET -> AmberText
                             OrderStatus.SAN_SANG -> ForestGreen
                             OrderStatus.DA_GIAO -> ForestGreen
-                            OrderStatus.DA_TU_CHOI -> DangerText
+                            OrderStatus.DA_TU_CHOI, OrderStatus.DA_HUY -> DangerText
+                            OrderStatus.DA_TRA -> ForestGreen
                         },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
@@ -157,6 +159,10 @@ fun ChiTietDonThueScreen(
                         Text(order.customerName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text("SĐT: ${order.customerPhone}", fontSize = 12.sp, color = TextSecondary)
                         Text(order.address, fontSize = 11.sp, color = TextSecondary)
+                        if(order.orderSource == "COUNTER") {
+                            Text(if(order.customerId.isBlank()) "Khách vãng lai" else "Khách có tài khoản", fontSize = 12.sp, color = TextSecondary)
+                            Text("NV tạo đơn: ${order.createdBy} · ${order.createdByName}", fontSize = 12.sp, color = TextSecondary)
+                        }
                     }
                 }
             }
@@ -204,8 +210,8 @@ fun ChiTietDonThueScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("TỔNG THANH TOÁN:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text(formatVnd(order.paidAmount), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ForestGreen)
+                        Text("TỔNG PHẢI TRẢ:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(formatVnd(order.payable), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ForestGreen)
                     }
                 }
             }
@@ -310,6 +316,8 @@ fun ChiTietDonThueScreen(
                     }
                 }
 
+                OrderStatus.DA_TRA -> { Text("Đơn đã trả sách", color = ForestGreen) }
+                OrderStatus.DA_HUY -> { Text("Đơn đã hủy", color = DangerText) }
                 OrderStatus.DA_TU_CHOI -> {
                     Surface(
                         shape = RoundedCornerShape(14.dp),

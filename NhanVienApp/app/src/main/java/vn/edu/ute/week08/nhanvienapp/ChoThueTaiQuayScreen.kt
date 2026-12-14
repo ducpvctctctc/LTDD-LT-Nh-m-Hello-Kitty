@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,13 +54,18 @@ fun ChoThueTaiQuayScreen(
     books: List<BookItem>,
     selectedBookIds: List<String>,
     onToggleBook: (BookItem) -> Unit,
-    onCheckout: (String, String, Int, Long, Long, Long) -> Unit,
+    selectedCustomer: CustomerProfile? = null,
+    initialRenter: CounterRenter? = null,
+    initialDays: Int = 7,
+    onCheckout: (CounterRenter, Int, Long, Long, Long) -> Unit,
     onOpenProfile: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
-    var customerName by remember { mutableStateOf("Trần Thu Hà") }
-    var customerPhone by remember { mutableStateOf("0903 456 789") }
-    var days by remember { mutableIntStateOf(7) }
+    var guest by remember(selectedCustomer, initialRenter) { mutableStateOf(initialRenter?.isGuest ?: (selectedCustomer == null)) }
+    var memberId by remember(selectedCustomer, initialRenter) { mutableStateOf(initialRenter?.customerId ?: selectedCustomer?.id.orEmpty()) }
+    var customerName by remember(initialRenter) { mutableStateOf(initialRenter?.guestName.orEmpty()) }
+    var customerPhone by remember(initialRenter) { mutableStateOf(initialRenter?.guestPhone.orEmpty()) }
+    var days by remember { mutableIntStateOf(initialDays) }
 
     val filteredBooks = remember(books, query) {
         if (query.isBlank()) books
@@ -107,7 +113,7 @@ fun ChoThueTaiQuayScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text("Cho thuê tại quầy", style = MaterialTheme.typography.headlineMedium)
-                Text("Linh Anh · Ca sáng · 10/10/2026", style = MaterialTheme.typography.bodyMedium)
+                Text("Nhân viên tạo đơn: ${NhanVienRepository.staffAccounts.firstOrNull()?.let { "${it.staffId} · ${it.fullName}" }.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = query,
@@ -235,7 +241,7 @@ fun ChoThueTaiQuayScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    if (selectedBooks.isNotEmpty()) {
+                    selectedBooks.forEach { selectedBook ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -249,7 +255,7 @@ fun ChoThueTaiQuayScreen(
                                 Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "${selectedBooks.first().title} · 1 bản",
+                                    text = "${selectedBook.title} · 1 bản",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = ForestGreen
@@ -261,19 +267,28 @@ fun ChoThueTaiQuayScreen(
                                 tint = ForestGreen,
                                 modifier = Modifier
                                     .size(18.dp)
-                                    .clickable { onToggleBook(selectedBooks.first()) }
+                                    .clickable { onToggleBook(selectedBook) }
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Loại khách thuê", fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { guest = true }) {
+                        RadioButton(selected = guest, onClick = { guest = true })
+                        Text("Khách vãng lai (không cần tài khoản)")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { guest = false }) {
+                        RadioButton(selected = !guest, onClick = { guest = false })
+                        Text("Khách có tài khoản")
+                    }
+                    if (guest) {
                         OutlinedTextField(
                             value = customerName,
                             onValueChange = { customerName = it },
-                            label = { Text("Họ tên khách hàng *", fontSize = 11.sp) },
+                            label = { Text("Họ tên khách thuê *", fontSize = 11.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         )
                         OutlinedTextField(
@@ -281,15 +296,22 @@ fun ChoThueTaiQuayScreen(
                             onValueChange = { customerPhone = it },
                             label = { Text("Số điện thoại *", fontSize = 11.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         )
+                    } else {
+                        OutlinedTextField(value = memberId, onValueChange = { memberId = it }, label = { Text("Mã khách hàng KH... *") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = { days-- }, enabled = days > 1) { Text("−") }
+                        Text("$days ngày thuê", modifier = Modifier.padding(horizontal = 12.dp))
+                        Button(onClick = { days++ }, enabled = days < 30) { Text("+") }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
-                            value = "10/10/2026",
+                            value = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date()),
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Ngày mượn", fontSize = 11.sp) },
@@ -298,10 +320,10 @@ fun ChoThueTaiQuayScreen(
                             shape = RoundedCornerShape(12.dp)
                         )
                         OutlinedTextField(
-                            value = "17/10/2026",
+                            value = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + days * 86400000L)),
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Hẹn trả - 7 ngày", fontSize = 11.sp) },
+                            label = { Text("Hẹn trả - $days ngày", fontSize = 11.sp) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp)
@@ -310,12 +332,12 @@ fun ChoThueTaiQuayScreen(
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = SoftBorder)
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Phí thuê · 7 × 2.000 đ", fontSize = 12.sp, color = TextSecondary)
-                        Text(formatVnd(14_000L), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text("Phí thuê · $days ngày", fontSize = 12.sp, color = TextSecondary)
+                        Text(formatVnd(rentalFee), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     }
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Tiền cọc hoàn lại khi trả", fontSize = 12.sp, color = TextSecondary)
-                        Text(formatVnd(100_000L), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text(formatVnd(depositFee), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
@@ -324,7 +346,7 @@ fun ChoThueTaiQuayScreen(
                     ) {
                         Text("Thu tại quầy", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text(
-                            text = formatVnd(totalNow.coerceAtLeast(114_000L)),
+                            text = formatVnd(totalNow),
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
                             color = ForestGreen
@@ -334,8 +356,9 @@ fun ChoThueTaiQuayScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     Button(
                         onClick = {
-                            onCheckout(customerName, customerPhone, days, totalNow, rentalFee, depositFee)
+                            onCheckout(if(guest) CounterRenter(guestName = customerName.trim(), guestPhone = customerPhone.trim()) else CounterRenter(customerId = memberId.trim()), days, totalNow, rentalFee, depositFee)
                         },
+                        enabled = selectedBooks.isNotEmpty(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),

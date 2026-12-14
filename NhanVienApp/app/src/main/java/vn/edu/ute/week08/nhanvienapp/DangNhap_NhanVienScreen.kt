@@ -30,6 +30,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +55,9 @@ fun DangNhap_NhanVienScreen(
     onEnterShift: (String) -> Unit,
     onOpenForgotPassword: () -> Unit
 ) {
-    var password by remember { mutableStateOf("123456") }
+    var password by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     var passwordVisible by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -98,7 +103,7 @@ fun DangNhap_NhanVienScreen(
 
         // Staff ID
         Text(
-            text = "Mã định danh nhân viên (Staff ID)",
+            text = "Email nhân viên",
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = TextPrimary,
@@ -169,7 +174,7 @@ fun DangNhap_NhanVienScreen(
                 color = ForestGreen,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { onOpenForgotPassword() }
+                modifier = Modifier.clickable { run { errorText = "Vui lòng liên hệ Admin để đặt lại mật khẩu." } }
             )
         }
 
@@ -186,15 +191,19 @@ fun DangNhap_NhanVienScreen(
         Spacer(modifier = Modifier.height(28.dp))
 
         Button(
+            enabled = !busy,
             onClick = {
                 if (staffId.isBlank() || password.isBlank()) {
-                    errorText = "Vui lòng nhập đầy đủ mã nhân viên và mật khẩu nội bộ."
+                    errorText = "Vui lòng nhập đầy đủ email và mật khẩu."
                 } else {
-                    val account = NhanVienRepository.validateLogin(staffId, password)
-                    if (account != null) {
-                        onEnterShift(account.staffId)
-                    } else {
-                        errorText = "Mã nhân viên hoặc mật khẩu không chính xác! (Gợi ý thử: NV001 / 123456)"
+                    busy = true
+                    scope.launch {
+                        try {
+                            val account = NhanVienRepository.login(staffId, password)
+                            onEnterShift(account.staffId)
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { errorText = e.message ?: "Không kết nối được API" }
+                        finally { busy = false }
                     }
                 }
             },
@@ -205,7 +214,7 @@ fun DangNhap_NhanVienScreen(
             colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
         ) {
             Text(
-                text = "Vào Ca Làm Việc",
+                text = if (busy) "Đang đăng nhập..." else "Vào Ca Làm Việc",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White

@@ -41,6 +41,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +74,8 @@ fun HoSoNhanVienScreen(
         } ?: NhanVienRepository.staffAccounts.first()
     }
 
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     var fullName by remember(currentAccount) { mutableStateOf(currentAccount.fullName) }
     var phone by remember(currentAccount) { mutableStateOf(currentAccount.phone) }
     var email by remember(currentAccount) { mutableStateOf(currentAccount.email) }
@@ -178,7 +183,7 @@ fun HoSoNhanVienScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Badge, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Ca làm việc: Ca sáng (08:00 - 12:00)", fontSize = 13.sp)
+                        Text("Ca làm việc: chưa cấu hình", fontSize = 13.sp)
                     }
                 }
             }
@@ -271,7 +276,8 @@ fun HoSoNhanVienScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it },
+                        onValueChange = {},
+                        readOnly = true,
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
@@ -280,11 +286,12 @@ fun HoSoNhanVienScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     Button(
                         onClick = {
-                            currentAccount.fullName = fullName.trim()
-                            currentAccount.phone = phone.trim()
-                            currentAccount.email = email.trim()
-                            messageText = "Đã cập nhật thông tin cá nhân thành công!"
-                            isSuccessMessage = true
+                            if (!busy) { busy = true; scope.launch {
+                                try { NhanVienRepository.updateProfile(fullName, phone); messageText = "Đã cập nhật thông tin"; isSuccessMessage = true }
+                                catch(e: CancellationException) { throw e }
+                                catch(e: Exception) { messageText = e.message; isSuccessMessage = false; if ((e as? StaffApiException)?.status == 401) onLogout() }
+                                finally { busy = false }
+                            } }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -360,28 +367,14 @@ fun HoSoNhanVienScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     Button(
                         onClick = {
-                            val account = NhanVienRepository.staffAccounts.firstOrNull { it.staffId == staffId }
-                            val currentPass = account?.password ?: "123456"
-                            if (oldPassword.isEmpty() || newPassword.isEmpty()) {
-                                messageText = "Vui lòng nhập đầy đủ mật khẩu."
-                                isSuccessMessage = false
-                            } else if (oldPassword != currentPass) {
-                                messageText = "Mật khẩu hiện tại không chính xác!"
-                                isSuccessMessage = false
-                            } else if (newPassword.length < 6) {
-                                messageText = "Mật khẩu mới phải có tối thiểu 6 ký tự."
-                                isSuccessMessage = false
-                            } else if (newPassword != confirmPassword) {
-                                messageText = "Xác nhận mật khẩu mới chưa khớp."
-                                isSuccessMessage = false
-                            } else {
-                                NhanVienRepository.updatePassword(staffId, newPassword)
-                                messageText = "Đã đổi mật khẩu thành công!"
-                                isSuccessMessage = true
-                                oldPassword = ""
-                                newPassword = ""
-                                confirmPassword = ""
-                            }
+                            if (oldPassword.isEmpty() || newPassword.length < 8 || newPassword != confirmPassword) {
+                                messageText = "Kiểm tra mật khẩu cũ, mật khẩu mới (ít nhất 8 ký tự) và xác nhận."; isSuccessMessage = false
+                            } else if (!busy) { busy = true; scope.launch {
+                                try { NhanVienRepository.changePassword(oldPassword, newPassword); onLogout() }
+                                catch(e: CancellationException) { throw e }
+                                catch(e: Exception) { messageText = e.message; isSuccessMessage = false; if ((e as? StaffApiException)?.status == 401) onLogout() }
+                                finally { busy = false }
+                            } }
                         },
                         modifier = Modifier
                             .fillMaxWidth()

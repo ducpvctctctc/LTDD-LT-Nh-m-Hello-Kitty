@@ -115,7 +115,7 @@ fun TrangChuNhanVienScreen(
                 style = MaterialTheme.typography.headlineMedium
             )
             Text(
-                text = "Nhân viên (${staffAccount.staffId}) · Ca sáng · 10/10/2026",
+                text = "Nhân viên (${staffAccount.staffId}) · ${java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date())}",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -134,7 +134,7 @@ fun TrangChuNhanVienScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Công việc hôm nay", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Text("Cập nhật 09:40", fontSize = 11.sp, color = TextSecondary)
+                        Text("Tự cập nhật mỗi 15 giây", fontSize = 11.sp, color = TextSecondary)
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
@@ -304,7 +304,7 @@ fun TrangChuNhanVienScreen(
                                     fontSize = 14.sp
                                 )
                                 Text(
-                                    text = "${order.books.size} cuốn · Đặt lúc ${order.createdAt.substringAfter("· ").trim().ifEmpty { "08:52" }}",
+                                    text = "${order.books.size} cuốn · Ngày đặt ${order.createdAt}",
                                     fontSize = 12.sp,
                                     color = TextSecondary
                                 )

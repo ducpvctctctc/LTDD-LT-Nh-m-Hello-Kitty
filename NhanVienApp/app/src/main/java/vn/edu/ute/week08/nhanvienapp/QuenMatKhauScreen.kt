@@ -145,7 +145,7 @@ fun QuenMatKhauScreen(
                     } else {
                         val staff = NhanVienRepository.findStaffByEmail(email.trim())
                         if (staff != null) {
-                            NhanVienRepository.currentOtp = (100000..999999).random().toString()
+                            // Không phát OTP giả lập
                             onSendOtp(email.trim())
                         } else {
                             message = "Email này không tồn tại trong dữ liệu nhân viên! (Thử email mẫu: ngocquy.nv@lasach.vn)"

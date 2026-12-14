@@ -47,9 +47,9 @@ import java.util.Locale
 
 @Composable
 fun TraCuuKhachHangScreen(
-    customersList: List<CustomerProfile> = SampleNhanVienData.customers,
-    ordersList: List<OnlineOrder> = SampleNhanVienData.initialOnlineOrders,
-    loansList: List<ReturnLoanItem> = SampleNhanVienData.initialReturnLoans,
+    customersList: List<CustomerProfile> = emptyList(),
+    ordersList: List<OnlineOrder> = emptyList(),
+    loansList: List<ReturnLoanItem> = emptyList(),
     onBack: () -> Unit,
     onOpenOrderDetail: (String) -> Unit = {},
     onCreateOrderForCustomer: (CustomerProfile) -> Unit = {}
@@ -224,10 +224,10 @@ fun TraCuuKhachHangScreen(
     if (selectedCustomerForOrders != null) {
         val cust = selectedCustomerForOrders!!
         val customerOnlineOrders = ordersList.filter {
-            it.customerPhone == cust.phone || it.customerName.contains(cust.name, ignoreCase = true)
+            it.customerId == cust.id
         }
         val customerLoans = loansList.filter {
-            it.customerPhone == cust.phone || it.customerName.contains(cust.name, ignoreCase = true)
+            it.customerId == cust.id
         }
 
         Dialog(onDismissRequest = { selectedCustomerForOrders = null }) {
@@ -301,7 +301,7 @@ fun TraCuuKhachHangScreen(
                                                 }
                                             }
                                             Text("${order.books.size} cuốn · Ngày: ${order.createdAt}", fontSize = 11.sp, color = TextSecondary)
-                                            Text("Tổng tiền: ${formatVnd(order.paidAmount)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ForestGreen)
+                                            Text("Tổng tiền: ${formatVnd(order.payable)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ForestGreen)
                                         }
                                     }
                                 }

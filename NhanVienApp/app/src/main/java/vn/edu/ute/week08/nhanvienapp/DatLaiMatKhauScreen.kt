@@ -50,8 +50,8 @@ fun DatLaiMatKhauScreen(
     onBack: () -> Unit,
     onPasswordUpdated: () -> Unit
 ) {
-    var newPassword by remember { mutableStateOf("123456") }
-    var confirmPassword by remember { mutableStateOf("123456") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val strengthSteps = listOf(
@@ -198,8 +198,7 @@ fun DatLaiMatKhauScreen(
                     } else if (newPassword != confirmPassword) {
                         errorText = "Xác nhận mật khẩu chưa khớp."
                     } else {
-                        NhanVienRepository.updatePasswordByEmail(targetEmail, newPassword)
-                        onPasswordUpdated()
+                        errorText = "Vui lòng liên hệ Admin để đặt lại mật khẩu."
                     }
                 },
                 modifier = Modifier
