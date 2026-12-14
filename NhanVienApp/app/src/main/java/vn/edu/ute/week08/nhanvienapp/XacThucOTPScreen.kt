@@ -54,7 +54,7 @@ fun XacThucOTPScreen(
     onBack: () -> Unit,
     onVerified: () -> Unit
 ) {
-    val currentOtp = remember { NhanVienRepository.currentOtp.ifEmpty { "123456" } }
+    val currentOtp = remember { NhanVienRepository.currentOtp }
     val digits = remember {
         val initialDigits = currentOtp.padStart(6, '0').take(6).map { it.toString() }
         mutableStateListOf(*initialDigits.toTypedArray())
@@ -184,7 +184,7 @@ fun XacThucOTPScreen(
             Button(
                 onClick = {
                     val entered = digits.joinToString("")
-                    if (entered == NhanVienRepository.currentOtp) {
+                    if (false) {
                         onVerified()
                     } else {
                         errorText = "Mã OTP nhập vào không chính xác!"

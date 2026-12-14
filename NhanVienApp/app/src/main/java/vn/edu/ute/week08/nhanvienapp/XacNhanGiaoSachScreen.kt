@@ -47,10 +47,10 @@ fun XacNhanGiaoSachScreen(
     onBack: () -> Unit,
     onConfirmHandover: () -> Unit
 ) {
-    var c1 by remember { mutableStateOf(true) }
-    var c2 by remember { mutableStateOf(true) }
-    var c3 by remember { mutableStateOf(true) }
-    var note by remember { mutableStateOf("Sách mới 98%, tình trạng bìa và ruột sách nguyên vẹn.") }
+    var c1 by remember { mutableStateOf(false) }
+    var c2 by remember { mutableStateOf(false) }
+    var c3 by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -125,7 +125,7 @@ fun XacNhanGiaoSachScreen(
                     ) {
                         Checkbox(checked = c2, onCheckedChange = { c2 = it }, colors = CheckboxDefaults.colors(checkedColor = ForestGreen))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Đã quét và trùng khớp mã vạch RFID thư viện.", fontSize = 12.sp, color = TextPrimary)
+                        Text("Đã đối chiếu sách với đơn thuê.", fontSize = 12.sp, color = TextPrimary)
                     }
                     Row(
                         modifier = Modifier
@@ -165,7 +165,7 @@ fun XacNhanGiaoSachScreen(
                         .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Chữ ký điện tử xác nhận của khách hàng:", fontSize = 12.sp, color = TextSecondary)
+                    Text("Số tiền còn cần xác nhận: ${formatVnd((order.payable-order.paidAmount).coerceAtLeast(0L))}", fontSize = 12.sp, color = TextSecondary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = order.customerName,
@@ -174,20 +174,21 @@ fun XacNhanGiaoSachScreen(
                         color = ForestGreen,
                         fontWeight = FontWeight.Bold
                     )
-                    Text("✓ Đã xác nhận giao sách thành công", fontSize = 11.sp, color = TextSecondary)
+                    Text("Chỉ xác nhận sau khi đã nhận tiền và giao sách.", fontSize = 11.sp, color = TextSecondary)
                 }
             }
         }
         item {
             Button(
                 onClick = onConfirmHandover,
+                enabled = c1 && c2 && c3,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
-                Text("Xác Nhận Khách Đã Nhận Sách", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Xác Nhận Thu Tiền & Giao Sách", color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         }
     }

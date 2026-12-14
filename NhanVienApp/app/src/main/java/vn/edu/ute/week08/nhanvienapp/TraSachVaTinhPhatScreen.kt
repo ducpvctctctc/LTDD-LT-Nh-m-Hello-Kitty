@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun TraSachVaTinhPhatScreen(
     loans: List<ReturnLoanItem>,
-    onConfirmReturn: (String, Long, Long) -> Unit,
+    onConfirmReturn: (String, Long, Long, Int, String) -> Unit,
     onOpenProfile: () -> Unit = {}
 ) {
     var search by remember { mutableStateOf("") }
@@ -63,7 +63,7 @@ fun TraSachVaTinhPhatScreen(
     val filteredLoans = remember(loans, search, selectedFilterIdx) {
         loans.filter { loan ->
             val matchFilter = when (selectedFilterIdx) {
-                1 -> !loan.isReturned && loan.overdueDays == 0
+                1 -> !loan.isReturned && loan.dueDate == loan.returnDate
                 2 -> !loan.isReturned && loan.overdueDays > 0
                 3 -> loan.isReturned
                 else -> true
@@ -78,7 +78,7 @@ fun TraSachVaTinhPhatScreen(
         }
     }
 
-    val dueTodayCount = loans.count { !it.isReturned && it.overdueDays == 0 }
+    val dueTodayCount = loans.count { !it.isReturned && it.dueDate == it.returnDate }
     val overdueCount = loans.count { !it.isReturned && it.overdueDays > 0 }
     val completedCount = loans.count { it.isReturned }
 
@@ -300,12 +300,12 @@ fun TraSachVaTinhPhatScreen(
 @Composable
 private fun LoanInspectorForm(
     loan: ReturnLoanItem,
-    onConfirmReturn: (String, Long, Long) -> Unit
+    onConfirmReturn: (String, Long, Long, Int, String) -> Unit
 ) {
-    var isLate by remember(loan.loanCode) { mutableStateOf(loan.overdueDays > 0) }
-    var lateDays by remember(loan.loanCode) { mutableIntStateOf(loan.overdueDays.coerceAtLeast(1)) }
-    var conditionIndex by remember(loan.loanCode) { mutableIntStateOf(if (loan.overdueDays > 0) 2 else 0) }
-    var note by remember(loan.loanCode) { mutableStateOf(if (loan.overdueDays > 0) "Thiếu trang 45-46, đã xác nhận với khách." else "Sách nguyên vẹn") }
+    val isLate = loan.overdueDays > 0
+    val lateDays = loan.overdueDays
+    var conditionIndex by remember(loan.loanCode) { mutableIntStateOf(0) }
+    var note by remember(loan.loanCode) { mutableStateOf("") }
 
     val (totalFine, refundAmount, lateFee) = calculateFineAndRefund(
         depositCollected = loan.depositCollected,
@@ -335,13 +335,13 @@ private fun LoanInspectorForm(
                         label = "Đúng hạn",
                         selected = !isLate,
                         modifier = Modifier.weight(1f),
-                        onClick = { isLate = false }
+                        onClick = {}
                     )
                     ReturnOptionTile(
                         label = "Trễ hạn - $lateDays ngày",
                         selected = isLate,
                         modifier = Modifier.weight(1f),
-                        onClick = { isLate = true }
+                        onClick = {}
                     )
                 }
 
@@ -441,7 +441,7 @@ private fun LoanInspectorForm(
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
-                    onClick = { onConfirmReturn(loan.loanCode, totalFine, refundAmount) },
+                    onClick = { onConfirmReturn(loan.loanCode, totalFine, refundAmount, conditionIndex, note) },
                     enabled = !loan.isReturned,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -459,7 +459,7 @@ private fun LoanInspectorForm(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Hoàn tiền mặt tại quầy · Sách chuyển sang kiểm tra.",
+                    text = "Xác nhận đã nhận toàn bộ sách, hoàn cọc và thu thêm ${formatVnd((totalFine-loan.depositCollected).coerceAtLeast(0L))}.",
                     fontSize = 11.sp,
                     color = TextSecondary,
                     modifier = Modifier.fillMaxWidth(),

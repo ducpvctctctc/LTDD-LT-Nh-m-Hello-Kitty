@@ -219,7 +219,8 @@ fun DuyetDonOnlineScreen(
                                             OrderStatus.CHO_DUYET -> AmberBg
                                             OrderStatus.SAN_SANG -> SageTint
                                             OrderStatus.DA_GIAO -> SageTint
-                                            OrderStatus.DA_TU_CHOI -> DangerBg
+                                            OrderStatus.DA_TU_CHOI, OrderStatus.DA_HUY -> DangerBg
+                                OrderStatus.DA_TRA -> SageTint
                                         }
                                     )
                                     .padding(horizontal = 9.dp, vertical = 3.dp)
@@ -230,7 +231,8 @@ fun DuyetDonOnlineScreen(
                                         OrderStatus.CHO_DUYET -> AmberText
                                         OrderStatus.SAN_SANG -> ForestGreen
                                         OrderStatus.DA_GIAO -> ForestGreen
-                                        OrderStatus.DA_TU_CHOI -> DangerText
+                                        OrderStatus.DA_TU_CHOI, OrderStatus.DA_HUY -> DangerText
+                            OrderStatus.DA_TRA -> ForestGreen
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -319,8 +321,8 @@ fun DuyetDonOnlineScreen(
                             Text(formatVnd(order.depositCollected), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                         }
                         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Đã thanh toán", fontSize = 12.sp, color = TextSecondary)
-                            Text(formatVnd(order.paidAmount), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ForestGreen)
+                            Text("Tổng phải trả", fontSize = 12.sp, color = TextSecondary)
+                            Text(formatVnd(order.payable), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ForestGreen)
                         }
 
                         if (order.status == OrderStatus.CHO_DUYET) {

@@ -51,11 +51,10 @@ fun XacNhanThanhToanScreen(
 ) {
     val methods = listOf(
         "Tiền mặt tại quầy" to "Khuyên dùng",
-        "Chuyển khoản VietQR Ngân hàng" to "",
-        "Ví điện tử MoMo / ZaloPay" to ""
+        "Chuyển khoản ngân hàng (đã nhận)" to ""
     )
     var selectedMethodIdx by remember { mutableIntStateOf(0) }
-    val totalNeed = (rentalFee + depositFee - discountFee).coerceAtLeast(255_000L)
+    val totalNeed = (rentalFee + depositFee - discountFee).coerceAtLeast(0L)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -100,19 +99,19 @@ fun XacNhanThanhToanScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("1. Tổng tiền thuê sách:", fontSize = 12.sp, color = TextSecondary)
-                        Text("65.000 đ", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text(formatVnd(rentalFee), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     }
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("2. Tiền cọc sách (hoàn khi trả):", fontSize = 12.sp, color = TextSecondary)
-                        Text("200.000 đ", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text(formatVnd(depositFee), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     }
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("3. Tiền phạt phát sinh / hư hại:", fontSize = 12.sp, color = TextSecondary)
                         Text("0 đ", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     }
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("4. Ưu đãi thành viên mới:", fontSize = 12.sp, color = TextSecondary)
-                        Text("-10.000 đ", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text("4. Giảm giá:", fontSize = 12.sp, color = TextSecondary)
+                        Text(formatVnd(discountFee), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = SoftBorder)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -169,7 +168,7 @@ fun XacNhanThanhToanScreen(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
-                Text("Xác Nhận Đã Thu ${formatVnd(totalNeed)}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Đã Giao Sách & Thu ${formatVnd(totalNeed)}", color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         }
     }

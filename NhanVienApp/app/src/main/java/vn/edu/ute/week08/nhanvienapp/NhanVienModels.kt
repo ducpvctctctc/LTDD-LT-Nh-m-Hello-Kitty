@@ -33,14 +33,14 @@ enum class OrderStatus(val label: String) {
     CHO_DUYET("Chờ duyệt"),
     SAN_SANG("Sẵn sàng"),
     DA_GIAO("Đang thuê"),
-    DA_TU_CHOI("Đã từ chối")
+    DA_TU_CHOI("Đã từ chối"), DA_TRA("Đã trả"), DA_HUY("Đã hủy")
 }
 
 enum class TxStatus(val label: String) {
     CHO_GIAO("Chờ giao sách"),
     DANG_THUE("Đang thuê"),
     HOAN_TAT("Đã hoàn tất"),
-    QUA_HAN("Quá hạn")
+    QUA_HAN("Quá hạn"), DA_HUY("Đã hủy/từ chối")
 }
 
 data class BookItem(
@@ -66,7 +66,13 @@ data class OnlineOrder(
     val depositCollected: Long,
     val paidAmount: Long,
     val status: OrderStatus,
-    val rejectReason: String = ""
+    val rejectReason: String = "",
+    val customerId: String = "",
+    val payable: Long = paidAmount,
+    val discount: Long = 0,
+    val orderSource: String = "",
+    val createdBy: String = "",
+    val createdByName: String = ""
 ) {
     val rentalFee: Long
         get() = books.sumOf { it.pricePerDay } * days
@@ -84,8 +90,13 @@ data class ReturnLoanItem(
     val bookAuthor: String,
     val bookCode: String,
     val depositCollected: Long,
-    val isReturned: Boolean = false
+    val isReturned: Boolean = false,
+    val customerId: String = ""
 )
+
+data class CounterRenter(val customerId: String? = null, val guestName: String = "", val guestPhone: String = "") {
+    val isGuest: Boolean get() = customerId == null
+}
 
 data class CustomerProfile(
     val id: String,
@@ -95,7 +106,8 @@ data class CustomerProfile(
     val email: String,
     val activeBooks: Int,
     val totalHistory: Int,
-    val reputation: String
+    val reputation: String,
+    val active: Boolean = true
 )
 
 data class TransactionRecord(
