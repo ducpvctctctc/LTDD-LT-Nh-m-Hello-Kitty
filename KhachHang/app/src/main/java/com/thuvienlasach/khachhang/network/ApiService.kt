@@ -11,8 +11,6 @@ import java.net.URL
 // Emulator + adb reverse tcp:5088 tcp:5088
 // Khi dung emulator khong reverse: doi thanh http://10.0.2.2:5088
 object ApiService {
-
-
     private const val BASE_URL = "http://127.0.0.1:5088"
     @Volatile var token: String? = null
     fun imageUrl(path: String?): String? = when {
