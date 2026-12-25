@@ -17,14 +17,17 @@ import androidx.core.view.setPadding
 import com.google.android.material.button.MaterialButton
 import java.text.NumberFormat
 import java.util.Locale
+import org.json.JSONObject
+import org.json.JSONArray
 
 private data class BookRow(
     val id: Int, var title: String, var author: String, var categoryId: Int,
-    var dailyPrice: Int, var deposit: Int, var total: Int, var available: Int
+    var dailyPrice: Int, var deposit: Int, var total: Int, var available: Int,
+    var cover: String = "", var description: String = ""
 )
 private data class PersonRow(
     val id: String, var name: String, var email: String, var phone: String,
-    var detail: String, val role: String
+    var detail: String, val role: String, var active: Boolean = true
 )
 
 class MainActivity : AppCompatActivity() {
@@ -42,12 +45,12 @@ class MainActivity : AppCompatActivity() {
     private var nextBookId = 11
     private var nextEmployeeId = 1
     private var nextCustomerId = 1
-    private val categories = listOf(
+    private val demoCategories = listOf(
         1 to "Tiểu thuyết", 2 to "Kỹ năng sống", 3 to "Văn học Việt Nam",
         4 to "Văn học nước ngoài", 5 to "Khoa học", 6 to "Lịch sử",
         7 to "Tâm lý học", 8 to "Phát triển bản thân"
     )
-    private val books = mutableListOf(
+    private val demoBooks = listOf(
         BookRow(1, "Nhà giả kim", "Paulo Coelho", 1, 10000, 100000, 12, 12),
         BookRow(2, "Đắc nhân tâm", "Dale Carnegie", 2, 12000, 100000, 10, 10),
         BookRow(3, "Dế mèn phiêu lưu ký", "Tô Hoài", 3, 8000, 80000, 15, 15),
@@ -59,6 +62,20 @@ class MainActivity : AppCompatActivity() {
         BookRow(9, "Tư duy nhanh và chậm", "Daniel Kahneman", 7, 18000, 180000, 6, 6),
         BookRow(10, "Đi tìm lẽ sống", "Viktor E. Frankl", 8, 13000, 100000, 8, 8)
     )
+    private val categories = demoCategories.toMutableList()
+    private val books = demoBooks.map { it.copy() }.toMutableList()
+    private data class Revenue(val amount: Long = 0, val count: Int = 0)
+    private val revenues = MutableList(3) { Revenue() }
+    private var pendingOrders = 0
+    private var totalOrders = 0
+    private var counterEmployee = ""
+    private var counterOrders = emptyList<JSONObject>()
+    private var loading = false
+    private var loadError: String? = null
+    private var generation = 0
+    private var saving = false
+    private var employeeFilter = 0
+    private var customerFilter = 0
     private val employees = mutableListOf<PersonRow>()
     private val customers = mutableListOf<PersonRow>()
 
@@ -76,6 +93,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLogin() {
+        generation++
+        api.logout()
+        loading = false
+        saving = false
+        loadError = null
+        employeeFilter = 0; customerFilter = 0
         root.removeAllViews()
         root.gravity = Gravity.CENTER
         val scroll = ScrollView(this)
@@ -104,14 +127,15 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(24))
         }, matchWrap())
 
-        val email = input("Email quản trị", "admin@lasach.vn", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-        val password = input("Mật khẩu", "Nhập mật khẩu", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val email = input("Email quản trị", "ad01@lasach.test", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val password = input("Mật khẩu", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         page.addView(email, matchWrap())
         page.addView(space(12), matchWrap())
         page.addView(password, matchWrap())
         val error = label("", 13f, Color.rgb(176, 61, 54)).apply { setPadding(0, dp(8), 0, 0) }
         page.addView(error, matchWrap())
 
+        val demo = textButton("Xem giao diện demo", green)
         val signIn = button("Đăng nhập", green)
         signIn.setOnClickListener {
             val e = email.text.toString().trim()
@@ -121,9 +145,13 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             signIn.isEnabled = false
+            demo.isEnabled = false
             signIn.text = "Đang kết nối…"
+            val loginGeneration = generation
             api.login(e, p) { result -> runOnUiThread {
+                if (isFinishing || isDestroyed || generation != loginGeneration) return@runOnUiThread
                 signIn.isEnabled = true
+                demo.isEnabled = true
                 signIn.text = "Đăng nhập"
                 if (result.ok) {
                     demoMode = false
@@ -133,9 +161,15 @@ class MainActivity : AppCompatActivity() {
             } }
         }
         page.addView(signIn, matchWrap())
-        val demo = textButton("Xem giao diện demo", green)
         demo.setOnClickListener {
+            api.logout()
             demoMode = true
+            categories.clear(); categories.addAll(demoCategories)
+            books.clear(); books.addAll(demoBooks.map { it.copy() })
+            employees.clear(); customers.clear()
+            revenues.indices.forEach { revenues[it] = Revenue() }
+            nextBookId = 11; nextEmployeeId = 1; nextCustomerId = 1
+            pendingOrders = 0; totalOrders = 0
             currentTab = "Tổng quan"
             showAdmin()
         }
@@ -148,7 +182,87 @@ class MainActivity : AppCompatActivity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
+    // Reload authoritative SQL data when opening a tab or after a successful write.
     private fun showAdmin() {
+        if (demoMode) { renderAdmin(); return }
+        val requestGeneration = ++generation
+        loading = true
+        loadError = null
+        renderAdmin()
+        val isCounter = currentTab == "Đơn tại quầy"
+        val route = if (isCounter) "admin/counter-orders" + (if (counterEmployee.isBlank()) "" else "?employeeId=$counterEmployee") else "admin/workspace"
+        api.get(route) { result -> runOnUiThread {
+            if (isFinishing || isDestroyed || generation != requestGeneration) return@runOnUiThread
+            loading = false
+            if (result.status == 401 || result.status == 403) {
+                toast(result.message); showLogin(); return@runOnUiThread
+            }
+            if (!result.ok || result.body == null) {
+                loadError = result.message
+            } else {
+                try { if (isCounter) counterOrders = objects(result.body.getJSONArray("orders")) else applyWorkspace(result.body) }
+                catch (_: Exception) { loadError = "Dữ liệu API không đúng cấu trúc. Hãy cập nhật backend/server.js." }
+            }
+            renderAdmin()
+        } }
+    }
+
+    private fun objects(array: JSONArray): List<JSONObject> =
+        (0 until array.length()).map { array.getJSONObject(it) }
+
+    private fun JSONObject.stringOrEmpty(key: String): String =
+        if (isNull(key)) "" else optString(key, "")
+
+    private fun applyWorkspace(body: JSONObject) {
+        val newCategories = objects(body.getJSONArray("categories")).map {
+            it.getInt("CategoryId") to it.getString("CategoryName")
+        }
+        val newBooks = objects(body.getJSONArray("books")).map {
+            BookRow(it.getInt("BookId"), it.getString("Title"), it.getString("Author"), it.getInt("CategoryId"),
+                it.getInt("RentalPricePerDay"), it.getInt("DepositAmount"), it.getInt("TotalQuantity"),
+                it.getInt("AvailableQuantity"), it.stringOrEmpty("CoverUrl"), it.stringOrEmpty("Description"))
+        }
+        val people = objects(body.getJSONArray("people")).map {
+            PersonRow(it.getString("UserId"), it.getString("FullName"), it.getString("Email"),
+                it.stringOrEmpty("Phone"), it.stringOrEmpty("Detail"), it.getString("Role"), it.getBoolean("IsActive"))
+        }
+        val summary = body.getJSONObject("summary")
+        val report = objects(body.getJSONArray("revenue")).associate {
+            it.getInt("Period") to Revenue(it.getLong("Revenue"), it.getInt("PaidCount"))
+        }
+        categories.clear(); categories.addAll(newCategories)
+        books.clear(); books.addAll(newBooks)
+        employees.clear(); employees.addAll(people.filter { it.role == "EMPLOYEE" })
+        customers.clear(); customers.addAll(people.filter { it.role == "CUSTOMER" })
+        pendingOrders = summary.getInt("PendingOrders"); totalOrders = summary.getInt("Orders")
+        revenues.indices.forEach { revenues[it] = report[it] ?: Revenue() }
+    }
+
+    private fun mutate(send: ((AdminApiClient.Result) -> Unit) -> Unit, dialog: AlertDialog? = null, signOutAfter: Boolean = false) {
+        if (saving || loading || loadError != null) return
+        saving = true
+        val requestGeneration = generation
+        val positive = dialog?.getButton(AlertDialog.BUTTON_POSITIVE)
+        positive?.isEnabled = false
+        dialog?.setCancelable(false)
+        dialog?.getButton(AlertDialog.BUTTON_NEGATIVE)?.isEnabled = false
+        send { result -> runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            saving = false
+            if (generation != requestGeneration) { dialog?.dismiss(); return@runOnUiThread }
+            positive?.isEnabled = true
+            dialog?.setCancelable(true)
+            dialog?.getButton(AlertDialog.BUTTON_NEGATIVE)?.isEnabled = true
+            if (result.status == 401 || result.status == 403) {
+                dialog?.dismiss(); toast(result.message); showLogin()
+            } else if (result.ok) {
+                dialog?.dismiss(); toast(result.message)
+                if (signOutAfter) showLogin() else showAdmin()
+            } else toast(result.message)
+        } }
+    }
+
+    private fun renderAdmin() {
         root.removeAllViews()
         root.gravity = Gravity.TOP
         val top = LinearLayout(this).apply {
@@ -170,14 +284,20 @@ class MainActivity : AppCompatActivity() {
             background = pill(greenLight)
         }
         top.addView(account)
+        if (!demoMode) {
+            account.isClickable = true
+            account.isFocusable = true
+            account.contentDescription = "Tài khoản ADMIN, đổi mật khẩu bản thân"
+            account.setOnClickListener { if (!saving && !loading && loadError == null) passwordDialog(null) }
+        }
         val logout = textButton("Thoát", muted)
-        logout.setOnClickListener { showLogin() }
+        logout.setOnClickListener { if (!saving) showLogin() else toast("Đang lưu dữ liệu") }
         top.addView(logout)
         root.addView(top, matchWrap())
 
         root.addView(label(
             if (demoMode) "  Dữ liệu demo • thay đổi chỉ lưu trong phiên hiện tại"
-            else "  Đã xác thực API • CRUD đang dùng dữ liệu trong bộ nhớ; cần backend để lưu SQL",
+            else "  Đã xác thực ADMIN • Dữ liệu SQL Server qua API",
             11f, orange
         ).apply {
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -191,12 +311,25 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(body)
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-        when (currentTab) {
-            "Tổng quan" -> dashboard(body)
-            "Sách" -> booksPage(body)
-            "Nhân viên" -> peoplePage(body, employees, true)
-            "Khách hàng" -> peoplePage(body, customers, false)
-            else -> reportsPage(body)
+        when {
+            !demoMode && loading -> body.addView(emptyState("Đang tải dữ liệu từ SQL Server…"), matchWrap())
+            !demoMode && loadError != null -> {
+                body.addView(emptyState(loadError.orEmpty()), matchWrap())
+                body.addView(button("Thử lại", green).apply { setOnClickListener { showAdmin() } }, matchWrap())
+            }
+            else -> {
+                if (!demoMode) body.addView(textButton("↻  Tải lại dữ liệu", green).apply {
+                    setOnClickListener { if (!saving) showAdmin() }
+                }, matchWrap())
+                when (currentTab) {
+                    "Tổng quan" -> dashboard(body)
+                    "Sách" -> booksPage(body)
+                    "Nhân viên" -> peoplePage(body, employees, true)
+                    "Khách hàng" -> peoplePage(body, customers, false)
+                    "Đơn tại quầy" -> counterOrdersPage(body)
+                    else -> reportsPage(body)
+                }
+            }
         }
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -222,7 +355,7 @@ class MainActivity : AppCompatActivity() {
                 isClickable = true
                 isFocusable = true
                 contentDescription = description
-                setOnClickListener { currentTab = name; showAdmin() }
+                setOnClickListener { if (!saving) { currentTab = name; showAdmin() } }
             }
             val icon = ImageView(this).apply {
                 setImageResource(iconRes)
@@ -245,17 +378,25 @@ class MainActivity : AppCompatActivity() {
     private fun dashboard(parent: LinearLayout) {
         title(parent, "Tổng quan", "Chào mừng đến với trang quản trị Lá Sách")
         val stats = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        stats.addView(statPair("Đầu sách", books.size.toString(), "Đang kinh doanh", "Nhân viên", employees.size.toString(), "Hồ sơ nhân viên"), matchWrap())
+        stats.addView(statPair("Đầu sách", books.size.toString(), "Đang kinh doanh", "Nhân viên", employees.count { it.active }.toString(), "Đang hoạt động"), matchWrap())
         stats.addView(space(10), matchWrap())
-        stats.addView(statPair("Khách hàng", customers.size.toString(), "Tài khoản khách", "Doanh thu tháng", money(0), "Chưa có dữ liệu thanh toán"), matchWrap())
+        stats.addView(statPair("Khách hàng", customers.count { it.active }.toString(), "Đang hoạt động", "Doanh thu tháng", moneyLong(revenues[0].amount), "Tiền thuê và phạt đã thu"), matchWrap())
         parent.addView(stats, matchWrap())
+        if (!demoMode) {
+            parent.addView(label("Tài khoản đã khóa: ${employees.count { !it.active }} nhân viên • ${customers.count { !it.active }} khách hàng", 13f, muted), matchWrap())
+            parent.addView(textButton("Đổi mật khẩu Admin", green).apply {
+                setOnClickListener { passwordDialog(null) }
+            }, matchWrap())
+        }
         parent.addView(space(20), matchWrap())
         sectionHeading(parent, "Truy cập nhanh", "")
         actionCard(parent, "Quản lý sách", "Danh mục, giá thuê và số lượng tồn", "Mở danh sách") { currentTab = "Sách"; showAdmin() }
         actionCard(parent, "Quản lý nhân sự", "Tài khoản và thông tin nhân viên", "Mở danh sách") { currentTab = "Nhân viên"; showAdmin() }
+        if (!demoMode) actionCard(parent, "Đơn thuê tại quầy", "Tra cứu khách thuê và nhân viên tạo đơn", "Xem đơn") { counterEmployee = ""; currentTab = "Đơn tại quầy"; showAdmin() }
         actionCard(parent, "Báo cáo doanh thu", "Theo dõi khoản thanh toán thành công", "Xem báo cáo") { currentTab = "Báo cáo"; showAdmin() }
         parent.addView(space(8), matchWrap())
-        parent.addView(label("Dữ liệu mẫu hiện có 10 đầu sách, 8 danh mục và 2 mã giảm giá. Chưa có giao dịch, nhân viên hoặc khách hàng mẫu.", 13f, muted).apply {
+        parent.addView(label(if (demoMode) "Dữ liệu mẫu chỉ lưu trong phiên demo."
+            else "Tổng đơn thuê: $totalOrders • Chờ duyệt: $pendingOrders. Số lượng tài khoản chỉ tính tài khoản đang hoạt động.", 13f, muted).apply {
             setPadding(dp(14)); background = rounded(Color.WHITE, dp(14))
         }, matchWrap())
     }
@@ -280,8 +421,12 @@ class MainActivity : AppCompatActivity() {
                     card.addView(label("${book.author}  •  ${categoryName(book.categoryId)}", 13f, muted).apply { setPadding(0, dp(5), 0, dp(8)) }, matchWrap())
                     card.addView(label("${money(book.dailyPrice)} / ngày     Cọc ${money(book.deposit)}", 13f, green, true), matchWrap())
                     card.addView(label("Còn ${book.available}/${book.total} cuốn", 12f, muted).apply { setPadding(0, dp(5), 0, dp(9)) }, matchWrap())
-                    card.addView(buttonRow("Sửa", "Xóa", { bookDialog(book) }) {
-                        confirmDelete("Xóa sách ${book.title}?") { books.remove(book); showAdmin() }
+                    if (book.cover.isNotBlank()) card.addView(label("Ảnh: ${book.cover}", 11f, muted), matchWrap())
+                    card.addView(buttonRow("Sửa", if (demoMode) "Xóa" else "Ẩn", { bookDialog(book) }) {
+                        confirmDelete(if (demoMode) "Xóa sách ${book.title}?" else "Ngừng hiển thị sách ${book.title}? Lịch sử thuê vẫn được giữ.") {
+                            if (demoMode) { books.remove(book); showAdmin() }
+                            else mutate({ done -> api.delete("admin/books/${book.id}", done) })
+                        }
                     }, matchWrap())
                     list.addView(card, matchWrap())
                 }
@@ -293,33 +438,128 @@ class MainActivity : AppCompatActivity() {
 
     private fun peoplePage(parent: LinearLayout, data: MutableList<PersonRow>, isEmployee: Boolean) {
         val titleText = if (isEmployee) "Quản lý nhân viên" else "Quản lý khách hàng"
-        title(parent, titleText, "${data.size} tài khoản")
+        title(parent, titleText, "${data.size} tài khoản • ${data.count { it.active }} hoạt động • ${data.count { !it.active }} đã khóa")
         val add = button(if (isEmployee) "＋  Thêm nhân viên" else "＋  Thêm khách hàng", green)
         add.setOnClickListener { personDialog(data, isEmployee, null) }
         parent.addView(add, matchWrap())
         val search = input("Tìm theo tên, email hoặc mã", "", InputType.TYPE_CLASS_TEXT).apply { setSingleLine(true) }
         parent.addView(search, matchWrap())
+        var selectedFilter = if (isEmployee) employeeFilter else customerFilter
+        val filter = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item,
+                listOf("Tất cả tài khoản", "Đang hoạt động", "Đã khóa")).apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            setSelection(selectedFilter)
+            contentDescription = "Lọc trạng thái tài khoản"
+        }
+        parent.addView(filter, matchWrap())
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         parent.addView(list, matchWrap())
         fun update(query: String) {
             list.removeAllViews()
             val q = query.trim().lowercase(Locale.ROOT)
-            data.filter { it.name.lowercase(Locale.ROOT).contains(q) || it.email.lowercase(Locale.ROOT).contains(q) || it.id.lowercase(Locale.ROOT).contains(q) }
-                .forEach { person ->
-                    val card = card()
-                    card.addView(label(person.name, 17f, ink, true), matchWrap())
-                    card.addView(label("${person.id}  •  ${if (isEmployee) person.detail else "Khách hàng"}", 12f, orange, true).apply { setPadding(0, dp(5), 0, dp(3)) }, matchWrap())
-                    card.addView(label(person.email, 13f, muted), matchWrap())
-                    if (person.phone.isNotBlank()) card.addView(label("Điện thoại: ${person.phone}", 12f, muted).apply { setPadding(0, dp(3), 0, dp(8)) }, matchWrap())
-                    card.addView(buttonRow("Sửa", "Xóa", { personDialog(data, isEmployee, person) }) {
-                        confirmDelete("Xóa tài khoản ${person.name}?") { data.remove(person); showAdmin() }
-                    }, matchWrap())
-                    list.addView(card, matchWrap())
-                }
-            if (list.childCount == 0) list.addView(emptyState(if (q.isEmpty()) "Chưa có dữ liệu. Thêm tài khoản để bắt đầu." else "Không tìm thấy tài khoản."), matchWrap())
+            data.filter { person ->
+                (selectedFilter == 0 || (selectedFilter == 1 && person.active) || (selectedFilter == 2 && !person.active)) &&
+                    (person.name.lowercase(Locale.ROOT).contains(q) || person.email.lowercase(Locale.ROOT).contains(q) || person.id.lowercase(Locale.ROOT).contains(q))
+            }.forEach { person ->
+                val card = card()
+                card.addView(label(person.name, 17f, ink, true), matchWrap())
+                card.addView(label("${person.id}  •  ${if (isEmployee) person.detail else "Khách hàng"}", 12f, orange, true).apply { setPadding(0, dp(5), 0, dp(3)) }, matchWrap())
+                card.addView(label(if (person.active) "● Đang hoạt động" else "● Đã khóa", 13f,
+                    if (person.active) green else Color.rgb(165, 67, 61), true), matchWrap())
+                card.addView(label(person.email, 13f, muted), matchWrap())
+                if (person.phone.isNotBlank()) card.addView(label("Điện thoại: ${person.phone}", 12f, muted).apply { setPadding(0, dp(3), 0, dp(8)) }, matchWrap())
+                if (!isEmployee && person.detail.isNotBlank()) card.addView(label("Địa chỉ: ${person.detail}", 12f, muted), matchWrap())
+                card.addView(buttonRow("Sửa", if (person.active) "Khóa" else "Mở khóa", { personDialog(data, isEmployee, person) }) {
+                    val active = !person.active
+                    confirmDelete(if (active) "Mở khóa tài khoản ${person.name}?" else "Khóa tài khoản ${person.name}? Tài khoản sẽ không đăng nhập được.") {
+                        if (demoMode) { person.active = active; showAdmin() }
+                        else mutate({ done -> api.put("admin/people/${person.id}/status", JSONObject().put("isActive", active), done) })
+                    }
+                }, matchWrap())
+                card.addView(textButton("Đặt lại mật khẩu", green).apply {
+                    setOnClickListener { passwordDialog(person) }
+                }, matchWrap())
+                list.addView(card, matchWrap())
+            }
+            if (list.childCount == 0) list.addView(emptyState(if (q.isEmpty() && selectedFilter == 0) "Chưa có tài khoản. Thêm tài khoản để bắt đầu." else "Không có tài khoản phù hợp."), matchWrap())
+        }
+        filter.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedFilter = position
+                if (isEmployee) employeeFilter = position else customerFilter = position
+                update(search.text.toString())
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
         search.addTextChangedListener(watcher { update(it) })
         update("")
+    }
+
+    // Reset another managed account, or change the signed-in admin's own password.
+    // Passwords are never read from SQL or retained by the UI.
+    private fun passwordDialog(person: PersonRow?) {
+        if (saving || loading || loadError != null) return
+        val own = person == null
+        if (own && demoMode) return
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0) }
+        val type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        val old = input("Mật khẩu hiện tại", "", type)
+        val next = input("Mật khẩu mới (ít nhất 8 ký tự)", "", type)
+        val confirm = input("Nhập lại mật khẩu mới", "", type)
+        form.addView(label(if (own) "Đổi mật khẩu Admin. Bạn sẽ đăng nhập lại sau khi lưu."
+            else "${person?.name} • ${person?.id}\nKhông cần mật khẩu cũ. Phiên đăng nhập cũ sẽ hết hiệu lực; trạng thái khóa không thay đổi.", 13f, muted), matchWrap())
+        form.addView(space(8), matchWrap())
+        val fields = if (own) listOf(old, next, confirm) else listOf(next, confirm)
+        fields.forEach { form.addView(it, matchWrap()); form.addView(space(8), matchWrap()) }
+        AlertDialog.Builder(this).setTitle(if (own) "Đổi mật khẩu Admin" else "Đặt lại mật khẩu")
+            .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Hủy", null)
+            .setPositiveButton("Xác nhận", null).create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val pw = next.text.toString()
+                        if (pw.length < 8 || pw.toByteArray(Charsets.UTF_8).size > 72) {
+                            next.error = "Ít nhất 8 ký tự, tối đa 72 byte UTF-8"; return@setOnClickListener
+                        }
+                        if (pw != confirm.text.toString()) {
+                            confirm.error = "Mật khẩu không khớp"; return@setOnClickListener
+                        }
+                        if (own && old.text.isNullOrEmpty()) { old.error = "Nhập mật khẩu hiện tại"; return@setOnClickListener }
+                        if (demoMode) { dialog.dismiss(); toast("Demo: không thay đổi mật khẩu thật"); return@setOnClickListener }
+                        val payload = JSONObject().put("newPassword", pw)
+                        if (own) payload.put("oldPassword", old.text.toString())
+                        val route = if (own) "me/password" else "admin/people/${person?.id}/password"
+                        mutate({ done -> api.put(route, payload, done) }, dialog, signOutAfter = own)
+                    }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun counterOrdersPage(parent: LinearLayout) {
+        sectionHeading(parent, "Đơn thuê tại quầy", "")
+        parent.addView(label("Lọc theo mã nhân viên (để trống = tất cả). Hiển thị tối đa 200 đơn mới nhất theo bộ lọc.", 12f, muted), matchWrap())
+        val search = input("Mã NV (NV000001)", counterEmployee, InputType.TYPE_CLASS_TEXT)
+        parent.addView(search, matchWrap())
+        parent.addView(button("Tra cứu", green).apply { setOnClickListener {
+            val value = search.text.toString().trim().uppercase(Locale.ROOT)
+            if (value.isNotEmpty() && !Regex("NV[0-9]{6}").matches(value)) toast("Mã nhân viên không hợp lệ")
+            else { counterEmployee = value; showAdmin() }
+        } }, matchWrap())
+        if (counterOrders.isEmpty()) parent.addView(emptyState("Không có đơn tại quầy phù hợp"), matchWrap())
+        for (o in counterOrders) {
+            val c = card()
+            c.addView(label("Đơn #${o.getInt("OrderId")} · ${o.stringOrEmpty("Status")}", 15f, green, true), matchWrap())
+            c.addView(label("Khách: ${o.stringOrEmpty("CustomerName")} · ${if(o.isNull("CustomerId")) "Vãng lai" else o.stringOrEmpty("CustomerId")}", 13f, ink), matchWrap())
+            c.addView(label("SĐT: ${o.stringOrEmpty("CustomerPhone")}", 12f, muted), matchWrap())
+            c.addView(label("NV tạo đơn: ${o.stringOrEmpty("CreatedBy")} · ${o.stringOrEmpty("EmployeeName")}", 13f, ink, true), matchWrap())
+            c.addView(label("Tạo lúc (UTC): ${o.stringOrEmpty("CreatedAt")}", 12f, muted), matchWrap())
+            c.addView(label("Thuê: ${moneyLong(o.optLong("RentalTotal"))} · Cọc: ${moneyLong(o.optLong("DepositTotal"))}", 12f, muted), matchWrap())
+            parent.addView(c, matchWrap())
+            parent.addView(space(10), matchWrap())
+        }
+        parent.addView(textButton("Quay về Tổng quan", green).apply { setOnClickListener { currentTab = "Tổng quan"; showAdmin() } }, matchWrap())
     }
 
     private fun reportsPage(parent: LinearLayout) {
@@ -332,17 +572,30 @@ class MainActivity : AppCompatActivity() {
         parent.addView(period, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(12) })
         val revenueCard = card()
         revenueCard.addView(label("DOANH THU ĐÃ THU", 11f, muted, true), matchWrap())
-        revenueCard.addView(label(money(0), 30f, green, true).apply { setPadding(0, dp(5), 0, dp(4)) }, matchWrap())
-        revenueCard.addView(label("0 khoản thanh toán thành công", 13f, muted), matchWrap())
+        val amount = label(moneyLong(revenues[0].amount), 30f, green, true).apply { setPadding(0, dp(5), 0, dp(4)) }
+        val count = label("${revenues[0].count} khoản thanh toán thành công", 13f, muted)
+        revenueCard.addView(amount, matchWrap())
+        revenueCard.addView(count, matchWrap())
+        period.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val report = revenues.getOrElse(position) { Revenue() }
+                amount.text = moneyLong(report.amount)
+                count.text = "${report.count} khoản thanh toán thành công"
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
         parent.addView(revenueCard, matchWrap())
         parent.addView(space(12), matchWrap())
         sectionHeading(parent, "Nguồn dữ liệu", "SQL: Payments và RentalOrders")
-        parent.addView(label("Do file SQL chỉ tạo cấu trúc và dữ liệu mẫu sách, chưa có đơn thuê hoặc thanh toán, doanh thu hiện hiển thị 0 ₫. Khi API được kết nối, báo cáo cần cộng Payments.Amount có Status = PAID theo PaidAt.", 14f, muted).apply {
+        parent.addView(label(if (demoMode) "Báo cáo demo không có giao dịch thật."
+            else "Cộng các khoản RENT và FINE có Status = PAID theo PaidAt (giờ Việt Nam). Không tính tiền cọc hoặc hoàn cọc.", 14f, muted).apply {
             setPadding(dp(15)); background = rounded(Color.WHITE, dp(14))
         }, matchWrap())
     }
 
     private fun bookDialog(item: BookRow?) {
+        if (saving) return
+        if (categories.isEmpty()) { toast("Chưa có danh mục sách trong cơ sở dữ liệu"); return }
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0) }
         val title = input("Tên sách", item?.title.orEmpty(), InputType.TYPE_CLASS_TEXT)
         val author = input("Tác giả", item?.author.orEmpty(), InputType.TYPE_CLASS_TEXT)
@@ -353,25 +606,39 @@ class MainActivity : AppCompatActivity() {
         val price = input("Giá thuê mỗi ngày (đồng)", item?.dailyPrice?.toString().orEmpty(), InputType.TYPE_CLASS_NUMBER)
         val deposit = input("Tiền cọc (đồng)", item?.deposit?.toString().orEmpty(), InputType.TYPE_CLASS_NUMBER)
         val total = input("Tổng số lượng", item?.total?.toString().orEmpty(), InputType.TYPE_CLASS_NUMBER)
-        listOf(title, author, category, price, deposit, total).forEach { form.addView(it, matchWrap()); form.addView(space(8), matchWrap()) }
+        val cover = input("Ảnh bìa, ví dụ /img/book-01.jpg", item?.cover.orEmpty(), InputType.TYPE_CLASS_TEXT)
+        val description = input("Mô tả sách", item?.description.orEmpty(), InputType.TYPE_CLASS_TEXT)
+        listOf(title, author, category, price, deposit, total, cover, description).forEach { form.addView(it, matchWrap()); form.addView(space(8), matchWrap()) }
         AlertDialog.Builder(this).setTitle(if (item == null) "Thêm sách" else "Cập nhật sách")
-            .setView(form)
+            .setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Hủy", null)
             .setPositiveButton("Lưu", null)
             .create().also { dialog ->
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val p = price.text.toString().toIntOrNull() ?: 0
-                        val d = deposit.text.toString().toIntOrNull() ?: 0
-                        val q = total.text.toString().toIntOrNull() ?: 0
-                        if (title.text.isBlank() || author.text.isBlank() || p <= 0 || d < 0 || q < 0) {
+                        val p = price.text.toString().toIntOrNull() ?: -1
+                        val d = deposit.text.toString().toIntOrNull() ?: -1
+                        val q = total.text.toString().toIntOrNull() ?: -1
+                        if (title.text.isBlank() || author.text.isBlank() || p !in 1..10000000 || d !in 0..100000000 || q !in 0..100000 || q < (item?.let { it.total - it.available } ?: 0)) {
                             toast("Vui lòng kiểm tra tên, tác giả, giá và số lượng.")
                         } else {
                             val categoryId = categories[category.selectedItemPosition].first
-                            if (item == null) books.add(BookRow(nextBookId++, title.text.toString().trim(), author.text.toString().trim(), categoryId, p, d, q, q))
+                            if (!demoMode) {
+                                val payload = JSONObject().put("title", title.text.toString().trim())
+                                    .put("author", author.text.toString().trim()).put("categoryId", categoryId)
+                                    .put("rentalPricePerDay", p).put("depositAmount", d).put("totalQuantity", q)
+                                    .put("coverUrl", cover.text.toString().trim()).put("description", description.text.toString().trim())
+                                mutate({ done ->
+                                    if (item == null) api.post("admin/books", payload, done)
+                                    else api.put("admin/books/${item.id}", payload, done)
+                                }, dialog)
+                                return@setOnClickListener
+                            }
+                            if (item == null) books.add(BookRow(nextBookId++, title.text.toString().trim(), author.text.toString().trim(), categoryId, p, d, q, q, cover.text.toString().trim(), description.text.toString().trim()))
                             else {
                                 item.title = title.text.toString().trim(); item.author = author.text.toString().trim()
                                 item.categoryId = categoryId; item.dailyPrice = p; item.deposit = d
+                                item.cover = cover.text.toString().trim(); item.description = description.text.toString().trim()
                                 val borrowed = item.total - item.available
                                 item.total = q; item.available = (q - borrowed).coerceAtLeast(0)
                             }
@@ -384,14 +651,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun personDialog(data: MutableList<PersonRow>, employee: Boolean, item: PersonRow?) {
+        if (saving) return
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0) }
         val name = input("Họ và tên", item?.name.orEmpty(), InputType.TYPE_CLASS_TEXT)
         val email = input("Email", item?.email.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         val phone = input("Số điện thoại", item?.phone.orEmpty(), InputType.TYPE_CLASS_PHONE)
         val detail = input(if (employee) "Chức vụ" else "Địa chỉ", item?.detail.orEmpty(), InputType.TYPE_CLASS_TEXT)
+        val password = input("Mật khẩu ban đầu (ít nhất 8 ký tự)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         listOf(name, email, phone, detail).forEach { form.addView(it, matchWrap()); form.addView(space(8), matchWrap()) }
+        if (item == null && !demoMode) form.addView(password, matchWrap())
         AlertDialog.Builder(this).setTitle(if (item == null) if (employee) "Thêm nhân viên" else "Thêm khách hàng" else "Cập nhật thông tin")
-            .setView(form).setNegativeButton("Hủy", null).setPositiveButton("Lưu", null).create().also { dialog ->
+            .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Hủy", null).setPositiveButton("Lưu", null).create().also { dialog ->
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val n = name.text.toString().trim(); val e = email.text.toString().trim()
@@ -399,6 +669,19 @@ class MainActivity : AppCompatActivity() {
                         if (n.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches() || duplicate) {
                             toast(if (duplicate) "Email đã được sử dụng." else "Vui lòng nhập họ tên và email hợp lệ.")
                         } else {
+                            if (!demoMode) {
+                                val pw = password.text.toString()
+                                if (item == null && (pw.length < 8 || pw.toByteArray(Charsets.UTF_8).size > 72)) {
+                                    toast("Mật khẩu ít nhất 8 ký tự và tối đa 72 byte UTF-8"); return@setOnClickListener
+                                }
+                                val payload = JSONObject().put("fullName", n).put("email", e)
+                                    .put("phone", phone.text.toString().trim()).put("detail", detail.text.toString().trim())
+                                    .put("role", if (employee) "EMPLOYEE" else "CUSTOMER")
+                                if (item == null) payload.put("password", pw)
+                                mutate({ done -> if (item == null) api.post("admin/people", payload, done)
+                                    else api.put("admin/people/${item.id}", payload, done) }, dialog)
+                                return@setOnClickListener
+                            }
                             if (item == null) {
                                 val id = if (employee) "NV${(nextEmployeeId++).toString().padStart(6, '0')}" else "KH${(nextCustomerId++).toString().padStart(6, '0')}"
                                 data.add(PersonRow(id, n, e, phone.text.toString().trim(), detail.text.toString().trim(), if (employee) "EMPLOYEE" else "CUSTOMER"))
@@ -534,10 +817,11 @@ class MainActivity : AppCompatActivity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun categoryName(id: Int) = categories.firstOrNull { it.first == id }?.second ?: "Khác"
     private fun money(value: Int): String = NumberFormat.getCurrencyInstance(Locale("vi", "VN")).format(value)
+    private fun moneyLong(value: Long): String = NumberFormat.getCurrencyInstance(Locale("vi", "VN")).format(value)
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     private fun confirmDelete(message: String, action: () -> Unit) {
         AlertDialog.Builder(this).setMessage(message).setNegativeButton("Hủy", null)
-            .setPositiveButton("Xóa") { _, _ -> action() }.show()
+            .setPositiveButton("Xác nhận") { _, _ -> action() }.show()
     }
     private fun watcher(onChange: (String) -> Unit) = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit

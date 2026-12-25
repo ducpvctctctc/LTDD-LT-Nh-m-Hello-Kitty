@@ -7,27 +7,27 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 
-/** Shared REST client. Android must call an API; it must never connect directly to SQL Server. */
+/** Admin calls the shared REST API; SQL credentials stay on the backend. */
 class AdminApiClient(context: Context) {
     private val baseUrl = context.getString(R.string.api_base_url).trimEnd('/') + "/"
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var token: String? = null
 
-    data class Result(val ok: Boolean, val body: JSONObject?, val message: String)
+    data class Result(val ok: Boolean, val body: JSONObject?, val message: String, val status: Int = 0)
 
-    fun login(email: String, password: String, done: (Result) -> Unit) = request(
-        path = "auth/login",
-        method = "POST",
-        body = JSONObject().put("email", email).put("password", password),
-        authenticated = false
-    ) { result ->
-        val role = result.body?.optJSONObject("user")?.optString("role")
-        if (result.ok && role.equals("ADMIN", ignoreCase = true)) {
-            token = result.body?.optString("accessToken")?.takeIf { it.isNotBlank() }
-            done(result)
-        } else if (result.ok) {
-            done(Result(false, null, "Tài khoản này không có quyền ADMIN."))
-        } else done(result)
+    fun logout() { token = null }
+
+    fun login(email: String, password: String, done: (Result) -> Unit) {
+        token = null
+        request("auth/login", "POST", JSONObject().put("email", email).put("password", password), false) { result ->
+            val role = result.body?.optJSONObject("user")?.optString("role")
+            val jwt = result.body?.optString("token")?.takeIf { it.isNotBlank() && it != "null" }
+            if (result.ok && role.equals("ADMIN", ignoreCase = true) && jwt != null) {
+                token = jwt; done(result)
+            } else if (result.ok) {
+                done(Result(false, null, if (!role.equals("ADMIN", true)) "Tài khoản này không có quyền ADMIN." else "API không trả token hợp lệ.", 403))
+            } else done(result)
+        }
     }
 
     fun get(path: String, done: (Result) -> Unit) = request(path, "GET", null, true, done)
@@ -35,41 +35,38 @@ class AdminApiClient(context: Context) {
     fun put(path: String, body: JSONObject, done: (Result) -> Unit) = request(path, "PUT", body, true, done)
     fun delete(path: String, done: (Result) -> Unit) = request(path, "DELETE", null, true, done)
 
-    private fun request(
-        path: String,
-        method: String,
-        body: JSONObject?,
-        authenticated: Boolean,
-        done: (Result) -> Unit
-    ) {
+    private fun request(path: String, method: String, body: JSONObject?, authenticated: Boolean, done: (Result) -> Unit) {
+        val authToken = token
         executor.execute {
+            var connection: HttpURLConnection? = null
             val result = try {
-                val connection = (URL(baseUrl + path.trimStart('/')).openConnection() as HttpURLConnection).apply {
-                    requestMethod = method
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
-                    setRequestProperty("Accept", "application/json")
+                if (authenticated && authToken.isNullOrBlank()) {
+                    Result(false, null, "Bạn cần đăng nhập lại", 401)
+                } else {
+                    val conn = URL(baseUrl + path.trimStart('/')).openConnection() as HttpURLConnection
+                    connection = conn
+                    conn.instanceFollowRedirects = false
+                    conn.requestMethod = method
+                    conn.connectTimeout = 10_000
+                    conn.readTimeout = 20_000
+                    conn.setRequestProperty("Accept", "application/json")
+                    if (authenticated) conn.setRequestProperty("Authorization", "Bearer $authToken")
                     body?.let {
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        conn.doOutput = true
+                        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        conn.outputStream.use { out -> out.write(it.toString().toByteArray(StandardCharsets.UTF_8)) }
                     }
-                    if (authenticated && !token.isNullOrBlank()) {
-                        setRequestProperty("Authorization", "Bearer $token")
-                    }
+                    val status = conn.responseCode
+                    val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+                    val text = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    val json = runCatching { JSONObject(text) }.getOrNull()
+                    val ok = status in 200..299 && json?.optBoolean("success", false) == true
+                    Result(ok, json, json?.optString("message")?.takeIf { it.isNotBlank() }
+                        ?: if (ok) "Thành công" else "API trả về HTTP $status hoặc dữ liệu không hợp lệ", status)
                 }
-                body?.let { payload ->
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(StandardCharsets.UTF_8)) }
-                }
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val text = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-                connection.disconnect()
-                val json = text.takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
-                Result(status in 200..299, json, json?.optString("message")?.takeIf { it.isNotBlank() }
-                    ?: if (status in 200..299) "Thành công" else "Máy chủ trả về HTTP $status")
             } catch (error: Exception) {
                 Result(false, null, error.localizedMessage ?: "Không thể kết nối máy chủ")
-            }
+            } finally { connection?.disconnect() }
             done(result)
         }
     }
