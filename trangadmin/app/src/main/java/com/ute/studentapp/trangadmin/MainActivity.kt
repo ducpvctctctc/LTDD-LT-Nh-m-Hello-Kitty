@@ -619,9 +619,20 @@ class MainActivity : AppCompatActivity() {
                         val p = price.text.toString().toIntOrNull() ?: -1
                         val d = deposit.text.toString().toIntOrNull() ?: -1
                         val q = total.text.toString().toIntOrNull() ?: -1
-                        if (title.text.isBlank() || author.text.isBlank() || p !in 1..10000000 || d !in 0..100000000 || q !in 0..100000 || q < (item?.let { it.total - it.available } ?: 0)) {
-                            toast("Vui lòng kiểm tra tên, tác giả, giá và số lượng.")
-                        } else {
+                        if(title.text.isBlank()) {
+                            toast("Tên sách không được để trống.")
+                        } else if (title.text.toString().trim().length > 200){
+                            toast("Tên sách không quá 200 ký tự")
+                        } else if (author.text.toString().isBlank()){
+                            toast("Tên tác giả không được bỏ trống")
+                        } else if (author.text.toString().trim().length > 200) {
+                            toast("Tên tác giả không quá 200 ký tự")
+                        } else if( q !in 0..100000) {
+                            toast("Số lượng sách là số nguyên tử phải từ 0 đến 100000")
+                        } else if(q< (item?.let{ it.total - it.available }?: 0)){
+                            toast("Số lượng sách không được nhor hown sach hien co")
+                        } else if (p < 0 || d < 0 || q < 0){
+
                             val categoryId = categories[category.selectedItemPosition].first
                             if (!demoMode) {
                                 val payload = JSONObject().put("title", title.text.toString().trim())
